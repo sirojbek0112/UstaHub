@@ -1,0 +1,423 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'umirzoqovsirojbek011@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'role', 'city', 'address', 'bio', 'profession', 'isBlocked', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() <= 160
+        && data.role in ['customer', 'specialist', 'company', 'admin']
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 64))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 240))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 800))
+        && (!('profession' in data) || (data.profession is string && data.profession.size() <= 100))
+        && (!('isBlocked' in data) || data.isBlocked is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll(['ownerUid', 'specialistName', 'title', 'categorySlug', 'description', 'price', 'priceType', 'city', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'specialistName', 'title', 'categorySlug', 'description', 'price', 'priceType', 'city', 'terms', 'status', 'createdAt', 'updatedAt'])
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.specialistName is string && data.specialistName.size() >= 2 && data.specialistName.size() <= 100
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.categorySlug is string && data.categorySlug.size() <= 64 && data.categorySlug.matches('^[a-z0-9\\-]+$')
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 1200
+        && data.price is number && data.price >= 0 && data.price <= 1000000000
+        && data.priceType in ['fixed', 'hourly', 'negotiable']
+        && data.city is string && data.city.size() <= 64
+        && (!('terms' in data) || (data.terms is string && data.terms.size() <= 500))
+        && data.status in ['active', 'hidden', 'pending']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['orderCode', 'customerUid', 'customerName', 'specialistId', 'specialistUid', 'specialistName', 'serviceTitle', 'categorySlug', 'description', 'address', 'city', 'scheduledDate', 'scheduledTime', 'proposedPrice', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orderCode', 'customerUid', 'customerName', 'specialistId', 'specialistUid', 'specialistName', 'serviceId', 'serviceTitle', 'categorySlug', 'description', 'address', 'city', 'scheduledDate', 'scheduledTime', 'proposedPrice', 'status', 'createdAt', 'updatedAt'])
+        && data.orderCode is string && data.orderCode.size() <= 32 && data.orderCode.matches('^[A-Z0-9\\-]+$')
+        && data.customerUid is string && isValidId(data.customerUid)
+        && data.customerName is string && data.customerName.size() <= 100
+        && data.specialistId is string && isValidId(data.specialistId)
+        && data.specialistUid is string && isValidId(data.specialistUid)
+        && data.specialistName is string && data.specialistName.size() <= 100
+        && (!('serviceId' in data) || (data.serviceId is string && data.serviceId.size() <= 128))
+        && data.serviceTitle is string && data.serviceTitle.size() <= 140
+        && data.categorySlug is string && data.categorySlug.size() <= 64
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1500
+        && data.address is string && data.address.size() >= 3 && data.address.size() <= 240
+        && data.city is string && data.city.size() <= 64
+        && data.scheduledDate is string && data.scheduledDate.size() <= 32
+        && data.scheduledTime is string && data.scheduledTime.size() <= 32
+        && data.proposedPrice is number && data.proposedPrice >= 0 && data.proposedPrice <= 1000000000
+        && data.status in ['new', 'reviewing', 'accepted', 'in_progress', 'completed', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['customerUid', 'customerName', 'specialistUid', 'specialistId', 'specialistName', 'lastMessage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['customerUid', 'customerName', 'specialistUid', 'specialistId', 'specialistName', 'bookingCode', 'lastMessage', 'lastSenderUid', 'createdAt', 'updatedAt'])
+        && data.customerUid is string && isValidId(data.customerUid)
+        && data.customerName is string && data.customerName.size() <= 100
+        && data.specialistUid is string && isValidId(data.specialistUid)
+        && data.specialistId is string && data.specialistId.size() <= 128
+        && data.specialistName is string && data.specialistName.size() <= 100
+        && (!('bookingCode' in data) || (data.bookingCode is string && data.bookingCode.size() <= 32))
+        && data.lastMessage is string && data.lastMessage.size() <= 300
+        && (!('lastSenderUid' in data) || (data.lastSenderUid is string && data.lastSenderUid.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['senderUid', 'senderName', 'text', 'read', 'createdAt'])
+        && data.keys().hasOnly(['senderUid', 'senderName', 'text', 'read', 'createdAt'])
+        && data.senderUid is string && isValidId(data.senderUid)
+        && data.senderName is string && data.senderName.size() <= 100
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFavorite(data) {
+      return data.keys().hasAll(['userUid', 'specialistId', 'specialistName', 'profession', 'createdAt'])
+        && data.keys().hasOnly(['userUid', 'specialistId', 'specialistName', 'profession', 'createdAt'])
+        && data.userUid is string && isValidId(data.userUid)
+        && data.specialistId is string && isValidId(data.specialistId)
+        && data.specialistName is string && data.specialistName.size() <= 100
+        && data.profession is string && data.profession.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['bookingId', 'customerUid', 'customerName', 'specialistId', 'rating', 'comment', 'createdAt'])
+        && data.keys().hasOnly(['bookingId', 'customerUid', 'customerName', 'specialistId', 'rating', 'comment', 'specialistReply', 'createdAt'])
+        && data.bookingId is string && isValidId(data.bookingId)
+        && data.customerUid is string && isValidId(data.customerUid)
+        && data.customerName is string && data.customerName.size() <= 100
+        && data.specialistId is string && isValidId(data.specialistId)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 1000
+        && (!('specialistReply' in data) || (data.specialistReply is string && data.specialistReply.size() <= 600))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidComplaint(data) {
+      return data.keys().hasAll(['reporterUid', 'reporterName', 'subject', 'details', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reporterUid', 'reporterName', 'subject', 'details', 'targetId', 'status', 'createdAt', 'updatedAt'])
+        && data.reporterUid is string && isValidId(data.reporterUid)
+        && data.reporterName is string && data.reporterName.size() <= 100
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 140
+        && data.details is string && data.details.size() >= 10 && data.details.size() <= 1500
+        && (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128))
+        && data.status in ['open', 'reviewing', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientUid', 'title', 'body', 'read', 'type', 'createdAt'])
+        && data.keys().hasOnly(['recipientUid', 'title', 'body', 'read', 'type', 'createdAt'])
+        && data.recipientUid is string && isValidId(data.recipientUid)
+        && data.title is string && data.title.size() <= 120
+        && data.body is string && data.body.size() <= 400
+        && data.read is bool
+        && data.type in ['booking', 'message', 'review', 'system']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['name', 'phoneOrEmail', 'subject', 'message', 'createdAt'])
+        && data.keys().hasOnly(['name', 'phoneOrEmail', 'subject', 'message', 'createdAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.phoneOrEmail is string && data.phoneOrEmail.size() >= 5 && data.phoneOrEmail.size() <= 160
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 140
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 1500
+        && data.createdAt is timestamp;
+    }
+
+    // Admins collection (read/write by admins only)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdmin() || (isSignedIn() && request.auth.uid == adminUid));
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Private User Profiles (PII isolated: owner or admin only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && ((isSignedIn() && request.auth.uid == userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerified()
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().role in ['customer', 'specialist', 'company']
+        && (!('isBlocked' in incoming()) || incoming().isBlocked == false);
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && (!('isBlocked' in incoming()) || incoming().isBlocked == existing().get('isBlocked', false))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'city', 'address', 'bio', 'profession', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Services (publicly readable active items, owner/admin write)
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId) && (existing().status == 'active' || isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if existing().status == 'active' || isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(serviceId)
+        && isVerified()
+        && isValidService(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(serviceId)
+        && isVerified()
+        && isValidService(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'categorySlug', 'description', 'price', 'priceType', 'city', 'terms', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(serviceId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // Bookings (strictly customer, assigned specialist, or admin)
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isSignedIn() && (existing().customerUid == request.auth.uid || existing().specialistUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().customerUid == request.auth.uid || existing().specialistUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(bookingId)
+        && isVerified()
+        && isValidBooking(incoming())
+        && incoming().customerUid == request.auth.uid
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(bookingId)
+        && isVerified()
+        && isValidBooking(incoming())
+        && incoming().customerUid == existing().customerUid
+        && incoming().orderCode == existing().orderCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            !(existing().status in ['completed', 'cancelled'])
+            && existing().customerUid == request.auth.uid
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            !(existing().status in ['completed', 'cancelled'])
+            && existing().specialistUid == request.auth.uid
+            && incoming().status in ['reviewing', 'accepted', 'in_progress', 'completed', 'cancelled']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    // Conversations (strictly participants or admin)
+    match /conversations/{conversationId} {
+      allow get: if isValidId(conversationId) && isSignedIn() && (existing().customerUid == request.auth.uid || existing().specialistUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().customerUid == request.auth.uid || existing().specialistUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(conversationId)
+        && isVerified()
+        && isValidConversation(incoming())
+        && (incoming().customerUid == request.auth.uid || incoming().specialistUid == request.auth.uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(conversationId)
+        && isVerified()
+        && isValidConversation(incoming())
+        && incoming().customerUid == existing().customerUid
+        && incoming().specialistUid == existing().specialistUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            (existing().customerUid == request.auth.uid || existing().specialistUid == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(conversationId) && isAdmin();
+
+      // Messages subcollection gated by parent conversation (Master Gate)
+      match /messages/{messageId} {
+        allow get: if isValidId(conversationId) && isValidId(messageId) && isSignedIn()
+          && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerUid == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.specialistUid == request.auth.uid
+          );
+        allow list: if isValidId(conversationId) && isSignedIn()
+          && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerUid == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.specialistUid == request.auth.uid
+          );
+        allow create: if isValidId(conversationId) && isValidId(messageId) && isVerified()
+          && isValidMessage(incoming())
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerUid == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.specialistUid == request.auth.uid
+          );
+        allow update: if isValidId(conversationId) && isValidId(messageId) && isVerified()
+          && isValidMessage(incoming())
+          && incoming().senderUid == existing().senderUid
+          && incoming().text == existing().text
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.customerUid == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(conversationId)).data.specialistUid == request.auth.uid
+          );
+        allow delete: if isValidId(conversationId) && isValidId(messageId) && isAdmin();
+      }
+    }
+
+    // Favorites (user-scoped)
+    match /favorites/{favId} {
+      allow get: if isValidId(favId) && isSignedIn() && (existing().userUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(favId)
+        && isVerified()
+        && isValidFavorite(incoming())
+        && incoming().userUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow delete: if isValidId(favId) && isVerified() && (existing().userUid == request.auth.uid || isAdmin());
+      allow update: if false;
+    }
+
+    // Verified Reviews (public read, create only from completed booking owned by customer)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if isValidId(reviewId)
+        && isVerified()
+        && isValidReview(incoming())
+        && incoming().customerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerUid == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.status == 'completed';
+      allow update: if isValidId(reviewId)
+        && isVerified()
+        && isValidReview(incoming())
+        && incoming().bookingId == existing().bookingId
+        && incoming().customerUid == existing().customerUid
+        && incoming().specialistId == existing().specialistId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['specialistReply'])
+        );
+      allow delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    // Complaints
+    match /complaints/{complaintId} {
+      allow get: if isValidId(complaintId) && isSignedIn() && (existing().reporterUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().reporterUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(complaintId)
+        && isVerified()
+        && isValidComplaint(incoming())
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(complaintId) && isAdmin() && isValidComplaint(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(complaintId) && isAdmin();
+    }
+
+    // Notifications (recipient or admin only)
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().recipientUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().recipientUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(notificationId)
+        && isVerified()
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && (incoming().recipientUid == request.auth.uid || isAdmin());
+      allow update: if isValidId(notificationId)
+        && isVerified()
+        && isValidNotification(incoming())
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (existing().recipientUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
+        );
+      allow delete: if isValidId(notificationId) && isVerified() && (existing().recipientUid == request.auth.uid || isAdmin());
+    }
+
+    // Public Contact Messages (write allowed, read only by admin)
+    match /contact_messages/{messageId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+  }
+}
